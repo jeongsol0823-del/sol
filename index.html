@@ -134,6 +134,30 @@ table.simple{width:100%;border-collapse:collapse;font-size:13px}
 table.simple th{text-align:left;color:var(--text2);font-weight:500;font-size:11px;text-transform:uppercase;letter-spacing:.4px;padding:8px 10px;border-bottom:1px solid var(--border)}
 table.simple td{padding:9px 10px;border-bottom:1px solid var(--border)}
 table.simple tr:last-child td{border-bottom:none}
+/* 강사 결과 표 '틀린 번호' (11-15) */
+.res-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;max-width:100%}
+/* 폰에서 옆으로 밀어도 학생 이름 칸은 왼쪽에 붙어 있게 */
+.res-tbl th:first-child,.res-tbl td:first-child{position:sticky;left:0;z-index:1;background:var(--bg);white-space:nowrap}
+.res-tbl td{vertical-align:top}
+/* 폰: 학생마다 한 덩어리로 세로로 쌓기 */
+@media (max-width:640px){
+  .res-tbl{min-width:0!important}
+  .res-tbl thead{display:none}
+  .res-tbl tr{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 14px;padding:10px 2px;border-bottom:1px solid var(--border)}
+  .res-tbl tr:last-child{border-bottom:none}
+  .res-tbl td{display:block;padding:0;border:0!important;position:static}
+  .res-tbl td:first-child{flex-basis:100%;font-weight:700;font-size:14px;background:none}
+  .res-tbl td:not(:first-child):not(.btn-td)::before{content:attr(data-l) " ";color:var(--text2);font-size:11px}
+  .res-tbl td.wn-td{flex-basis:100%;display:flex;gap:6px;align-items:flex-start}
+  .res-tbl td.wn-td::before{white-space:nowrap;padding-top:1px}
+  .res-tbl .wn-box{max-width:none;min-width:0}
+  .res-tbl td.btn-td{flex-basis:100%}
+}
+.wn-box{display:flex;flex-wrap:wrap;gap:3px;min-width:120px;max-width:260px}
+.wn{display:inline-block;min-width:20px;text-align:center;border-radius:5px;padding:0 5px;font-size:12px;font-variant-numeric:tabular-nums;background:rgba(127,127,127,.16)}
+.wn.ind{background:var(--amber-bg);color:var(--amber);font-weight:700}
+.wn-ok{color:var(--green);font-weight:700;font-size:12px}
+.wn-wait{font-size:11px;color:var(--amber);border:1px dashed var(--amber);border-radius:5px;padding:0 5px}
 
 .exq-row{display:grid;grid-template-columns:36px 92px 170px 170px 64px 1fr 1fr 60px;gap:6px;align-items:center;margin-bottom:6px}
 @media(max-width:700px){.exq-row{grid-template-columns:1fr 1fr;grid-auto-rows:auto}}
@@ -2483,6 +2507,20 @@ function partStat(ex,r,part){
   });
   return{n:qs.length,right,earned,total,score:total>0?Math.round(earned/total*100):(qs.length?Math.round(right/qs.length*100):0),wrong};
 }
+// 강사 결과 표 '틀린 번호' 칸 (쏠T 11-15: 오답 안 쓰고 넘어가는 학생 확인용)
+// 번호는 그 학생 시험지 번호(q.num), 작은 번호 순. 주황 = 지난주 오답 다시 풀기(개별), 회색 = 공통·일반. 주관식 채점 전이면 따로 표시
+function wrongNumsHTML(ex,r){
+  if(!ex||!r||!isSubmitted(r))return '-';
+  const ans=r.answers||{},dp=r.thoughts&&r.thoughts.__descPoints;
+  const wrong=[],wait=[];
+  (ex.questions||[]).forEach(q=>{
+    if(q.type==='desc'){if(!dp||dp[q.num]==null)wait.push(q);else if(Math.min(dp[q.num],q.points||0)<(q.points||0))wrong.push(q);}
+    else if(normAns(q.answer)!==''&&!qRight(q,ans))wrong.push(q);
+  });
+  const byNum=(a,b)=>(+a.num)-(+b.num);wrong.sort(byNum);wait.sort(byNum);
+  const chip=q=>{const ind=!!ex.bundle&&qPart(q)==='개별';return `<span class="wn${ind?' ind':''}">${esc(q.num)}</span>`;};
+  return `<div class="wn-box">${wrong.length?wrong.map(chip).join(''):(wait.length?'':'<span class="wn-ok">없음</span>')}${wait.length?`<span class="wn-wait">채점 대기 ${wait.map(q=>esc(q.num)).join(', ')}번</span>`:''}</div>`;
+}
 function indivLabel(ex){const qs=((ex&&ex.questions)||[]).filter(q=>qPart(q)==='개별');return qs.length&&qs.every(q=>q.pair==='결석')?'지난주 시험(결석) 다시 풀기':'지난주 오답 다시 풀기';}
 // 묶음 시험 점수 한 줄: 이번 주 공통 점수 + 개별 N문제 중 M개
 function bundleScoreText(ex,r){
@@ -2801,15 +2839,18 @@ function renderBundleResults(bi){
     if(sub){nSub++;sum+=c.score;c.wrong.forEach(q=>{wrongCnt[q.ci]=(wrongCnt[q.ci]||0)+1;});}
     let state='<span class="pill">미응시</span>';
     if(r&&!sub){const st=r.thoughts&&r.thoughts.__startedAt;const left=ex.time_limit&&st?ex.time_limit*60-(Date.now()-new Date(st))/1000:null;state=`<span class="pill blue">응시 중${left!=null?` · 남은 ${fmtLeft(left)}`:''}</span>`;}
-    return `<tr><td>${esc(ex.assignee_name||ex.name)}</td><td>${examKind(ex)}</td><td>${sub?(i.n?`${i.right}/${i.n}`:'-'):'-'}</td><td>${sub?(descPending(ex,r)?'<span class="pill amber">주관식 채점 대기</span>':`${c.score}점 (${c.right}/${c.n})`):state}</td>
-      <td style="white-space:nowrap">${sub&&examHasDesc(ex)?`<button class="btn sm" onclick="openGradeDesc('${esc(ex.id)}','${esc(r.student_name)}')">주관식 채점</button> `:''}${r?`<button class="btn sm" onclick="allowRetake('${esc(ex.id)}','${esc(r.student_name)}')">재응시 허용</button>`:''}</td></tr>`;
+    return `<tr><td data-l="학생">${esc(ex.assignee_name||ex.name)}</td><td data-l="구분">${examKind(ex)}</td><td data-l="다시 풀기">${sub?(i.n?`${i.right}/${i.n}`:'-'):'-'}</td><td data-l="이번 주 공통">${sub?(descPending(ex,r)?'<span class="pill amber">주관식 채점 대기</span>':`${c.score}점 (${c.right}/${c.n})`):state}</td><td data-l="틀린 번호" class="wn-td">${wrongNumsHTML(ex,r)}</td>
+      <td class="btn-td" style="white-space:nowrap">${sub&&examHasDesc(ex)?`<button class="btn sm" onclick="openGradeDesc('${esc(ex.id)}','${esc(r.student_name)}')">주관식 채점</button> `:''}${r?`<button class="btn sm" onclick="allowRetake('${esc(ex.id)}','${esc(r.student_name)}')">재응시 허용</button>`:''}</td></tr>`;
   }).join('');
   const top=Object.entries(wrongCnt).sort((a,b)=>b[1]-a[1]||a[0]-b[0]).slice(0,5).map(([ci,c])=>`공통 ${ci}번 ${Math.round(c/nSub*100)}%`);
+  // 시험지 순서: 공통이 1번부터(11월~) 또는 개별이 앞(10월 5주차) — 묶음마다 설명 글을 맞춰요 (쏠T 11-15)
+  const commonFirst=list.every(ex=>(ex.questions||[]).filter(q=>qPart(q)==='공통').every(q=>q.ci==null||+q.num===+q.ci));
   el.innerHTML=`<div class="card"><strong>${esc(b)}</strong> <span style="color:var(--text2);font-size:12px">· 제출 ${nSub}/${list.length}명${nSub?` · 공통 평균 ${Math.round(sum/nSub)}점`:''}</span>
     ${top.length?`<div style="font-size:13px;margin-top:6px">많이 틀린 공통 문항: ${top.join(' · ')}</div>`:''}
     ${classAreaHTML(list.map(ex=>({ex,r:db.examResponses.find(x=>x.exam_id===ex.id)})).filter(p=>p.r&&isSubmitted(p.r)))}
-    <div style="font-size:12px;color:var(--text2);margin-top:4px">평균·많이 틀린 문항은 공통 부분만 계산해요. 많이 틀린 영역은 공통·개별 모두 넣어 "틀린 수/푼 수"로 보여 줘요. "공통 n번"은 이번 주 복습테스트의 n번째 문항이에요(학생 시험지에서는 개별 문항 수만큼 번호가 뒤로 밀려 있어요).</div></div>
-    <div style="overflow-x:auto"><table class="simple" style="min-width:560px"><thead><tr><th>학생</th><th>구분</th><th>지난주 오답 다시 풀기</th><th>이번 주 공통</th><th></th></tr></thead><tbody>${rows}</tbody></table></div><div id="desc-grade-area" style="margin-top:12px"></div>`;
+    <div style="font-size:12px;color:var(--text2);margin-top:4px">평균·많이 틀린 문항은 공통 부분만 계산해요. 많이 틀린 영역은 공통·개별 모두 넣어 "틀린 수/푼 수"로 보여 줘요. "공통 n번"은 이번 주 복습테스트의 n번째 문항이에요${commonFirst?'(이 묶음은 공통이 1번부터라 학생 시험지 번호와 같아요. 개별 문항은 그 뒤 번호예요)':'(이 묶음은 개별 문항이 앞에 있어서, 학생 시험지에서는 공통 번호가 개별 문항 수만큼 뒤로 밀려 있어요)'}.</div>
+    <div style="font-size:12px;color:var(--text2);margin-top:4px">틀린 번호는 그 학생 시험지 번호예요. <span class="wn ind">주황</span> = 지난주 오답 다시 풀기, <span class="wn">회색</span> = 이번 주 공통.</div></div>
+    <div class="res-wrap"><table class="simple res-tbl" style="min-width:680px"><thead><tr><th>학생</th><th>구분</th><th>지난주 오답 다시 풀기</th><th>이번 주 공통</th><th>틀린 번호</th><th></th></tr></thead><tbody>${rows}</tbody></table></div><div id="desc-grade-area" style="margin-top:12px"></div>`;
 }
 // 결과 화면 다시 그리기 (묶음 시험이면 묶음 결과로)
 function refreshExamResults(examId){const ex=db.exams.find(x=>x.id===examId);if(ex&&ex.bundle)renderBundleResults(ex.bundle);else renderExamResults(examId);}
@@ -2824,10 +2865,10 @@ function renderExamResults(examId){
     let state;
     if(!sub){const st=r.thoughts&&r.thoughts.__startedAt;const left=ex&&ex.time_limit&&st?ex.time_limit*60-(Date.now()-new Date(st))/1000:null;state=`<span class="pill blue">응시 중${left!=null?` · 남은 ${fmtLeft(left)}`:''}</span>`;}
     else state=examScoreText(ex,r);
-    return `<tr><td>${esc(r.student_name)}</td><td>${sub?`${r.correct_count}/${r.total_q}`:'-'}</td><td>${state}</td>
-      <td style="white-space:nowrap">${sub&&hasDesc?`<button class="btn sm" onclick="openGradeDesc('${esc(examId)}','${esc(r.student_name)}')">주관식 채점</button> `:''}<button class="btn sm" onclick="allowRetake('${esc(examId)}','${esc(r.student_name)}')">재응시 허용</button></td></tr>`;
+    return `<tr><td data-l="학생">${esc(r.student_name)}</td><td data-l="정답수">${sub?`${r.correct_count}/${r.total_q}`:'-'}</td><td data-l="점수">${state}</td><td data-l="틀린 번호" class="wn-td">${wrongNumsHTML(ex,r)}</td>
+      <td class="btn-td" style="white-space:nowrap">${sub&&hasDesc?`<button class="btn sm" onclick="openGradeDesc('${esc(examId)}','${esc(r.student_name)}')">주관식 채점</button> `:''}<button class="btn sm" onclick="allowRetake('${esc(examId)}','${esc(r.student_name)}')">재응시 허용</button></td></tr>`;
   }).join('');
-  el.innerHTML=`<div class="card"><strong>${esc(ex?ex.name:'')}</strong> <span style="color:var(--text2);font-size:12px">학생은 한 번만 제출할 수 있어요. 다시 보게 하려면 "재응시 허용"을 누르세요.</span>${ex?classAreaHTML(list.filter(isSubmitted).map(r=>({ex,r}))):''}</div><div style="overflow-x:auto"><table class="simple" style="min-width:520px"><thead><tr><th>학생</th><th>정답수</th><th>점수</th><th></th></tr></thead><tbody>${rows}</tbody></table></div><div id="desc-grade-area" style="margin-top:12px"></div>`;
+  el.innerHTML=`<div class="card"><strong>${esc(ex?ex.name:'')}</strong> <span style="color:var(--text2);font-size:12px">학생은 한 번만 제출할 수 있어요. 다시 보게 하려면 "재응시 허용"을 누르세요.</span>${ex?classAreaHTML(list.filter(isSubmitted).map(r=>({ex,r}))):''}</div><div class="res-wrap"><table class="simple res-tbl" style="min-width:620px"><thead><tr><th>학생</th><th>정답수</th><th>점수</th><th>틀린 번호</th><th></th></tr></thead><tbody>${rows}</tbody></table></div><div id="desc-grade-area" style="margin-top:12px"></div>`;
 }
 async function allowRetake(examId,studentName){
   if(!confirm(`${studentName} 학생의 이 시험 기록을 지우고 다시 응시할 수 있게 할까요?\n지금까지의 답안과 점수는 사라져요.`))return;

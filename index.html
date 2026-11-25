@@ -4001,6 +4001,37 @@ function rpBundleStat(bundle,school){
   const top=Object.entries(cnt).sort((a,b)=>b[1]-a[1]||a[0]-b[0]).slice(0,3).map(([ci,c])=>({ci:Number(ci),pct:Math.round(c/sts.length*100)}));
   return{avg,n:sts.length,top};
 }
+// 학부모 성적표 맨 위: 마지막 주 복습테스트(묶음)를 큰 숫자 칸 4개로 (쏠T 11-25 안 1)
+// 점수 = 공통 부분 100점 환산(표의 배지와 같은 값), 지난주 = 그 전에 본 다른 묶음의 공통 점수
+function rpTestTop(u,weeks){
+  const C=RP,TF=RP.TF,w=weeks[weeks.length-1];
+  const sch=n=>(db.users.find(x=>x.role==='student'&&x.name===n)||{}).school;
+  const subs=db.examResponses.filter(r=>r.student_name===u.name&&isSubmitted(r)).map(r=>({r,ex:db.exams.find(x=>x.id===r.exam_id)}))
+    .filter(x=>x.ex&&x.ex.bundle&&partStat(x.ex,x.r,'공통').n).sort((a,b)=>String(a.r.submitted_at||'').localeCompare(String(b.r.submitted_at||'')));
+  const cur=subs.filter(x=>inRange(x.r.submitted_at,w.from,w.to)).pop();
+  const box=(sub,inner)=>`<div style="background:#f3f6fd;border:2px solid ${C.blue};border-radius:12px;padding:10px 12px 12px;margin-bottom:12px"><div data-kwn style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:8px"><div style="font-family:${TF};font-weight:700;font-size:16px;color:${C.blue}">이번 주 복습테스트</div><div style="font-size:12px;color:${C.sub}">${sub}</div></div>${inner}</div>`;
+  if(!cur){
+    // 같은 학교 학생이 그 주에 복습테스트를 봤는데 이 학생만 없으면 '응시 없음', 그 주에 테스트가 없었으면 칸을 안 보여요
+    const held=db.examResponses.some(r=>isSubmitted(r)&&inRange(r.submitted_at,w.from,w.to)&&sch(r.student_name)===u.school&&((db.exams.find(x=>x.id===r.exam_id)||{}).bundle));
+    if(!held)return '';
+    const abs=db.attendance.some(a=>a.student_id===u.id&&a.date>=w.from&&a.date<=w.to&&a.status==='absent');
+    return box(`${rpMD(w.ws)}~${rpMD(w.we)}`,`<div style="background:#fff;border:1px dashed ${C.line};border-radius:10px;padding:14px;text-align:center"><div style="font-family:${TF};font-weight:700;font-size:24px;color:#4b5563">이번 주 응시 없음</div><div style="font-size:12px;color:${C.sub}">${abs?'결석으로 이번 주 복습테스트를 보지 않았습니다.':'이번 주 복습테스트 응시 기록이 없습니다.'}</div></div>`);
+  }
+  const c=partStat(cur.ex,cur.r,'공통'),i=partStat(cur.ex,cur.r,'개별'),st=rpBundleStat(cur.ex.bundle,u.school);
+  const prev=subs.filter(x=>x.ex.bundle!==cur.ex.bundle&&String(x.r.submitted_at||'')<String(cur.r.submitted_at||'')).pop();
+  const pc=prev?partStat(prev.ex,prev.r,'공통').score:null;
+  const cell=(lab,big,unit,foot,col)=>`<div style="flex:1;min-width:0;background:#fff;border:1px solid ${C.line};border-radius:10px;padding:10px 8px;text-align:center"><div style="font-size:12px;font-weight:700;color:${C.sub}">${lab}</div><div style="font-family:${TF};font-weight:700;font-size:34px;line-height:1.2;color:${col||C.ink}">${big}${unit?`<span style="font-size:15px;margin-left:2px">${unit}</span>`:''}</div><div style="font-size:11.5px;color:${C.sub}">${foot}</div></div>`;
+  let cmp;
+  if(pc==null)cmp=cell('지난주와 비교','첫 테스트','','비교할 지난 기록 없음','#4b5563').replace('font-size:34px','font-size:22px;padding:6px 0');
+  else{const d=c.score-pc;cmp=cell('지난주와 비교',d?`${d>0?'▲':'▼'}${Math.abs(d)}`:'같음',d?'점':'',`지난주 ${pc}점 → 이번 주 ${c.score}점`,d>0?C.green:d<0?C.red:'#4b5563');}
+  const cells=cell('이번 주 점수',c.score,'점','100점 만점',C.blue)
+    +cell('맞힌 문항',`${c.right}<span style="font-size:20px;color:${C.sub}">/${c.n}</span>`,'','공통 문항')
+    +cmp
+    +(st.avg!=null?cell('학교 평균',st.avg,'점',`${st.n}명 응시`):cell('학교 평균','-','','응시 기록 없음'));
+  const name=String(cur.ex.bundle).replace(/^[^_]*_/,'');
+  return box(`${esc(name)} · ${rpMD(ymd(new Date(cur.r.submitted_at)))} 응시`,`<div style="display:flex;gap:8px">${cells}</div>`
+    +`<div style="font-size:12px;color:${C.sub};margin-top:8px">${i.n?`${indivLabel(cur.ex)} <b style="color:${C.ink}">${i.right}/${i.n}</b> 맞힘 · `:''}틀린 번호와 학교에서 많이 틀린 번호는 아래 표 '시험' 칸에 있습니다.</div>`);
+}
 // 학부모 성적표 아래: 기간 안에 제출한 시험(영역 표시 있는 것)마다 틀린 영역
 function rpAreaHTML(u,start,end){
   const C={red:RP.red,sub:RP.sub,green:RP.green,ind:'#c87400'};
@@ -4078,7 +4109,9 @@ function parentReportHTML(sid,note,start,end,personal){
     // 늦게 제출: 학생 앱과 같은 기준(certLate, 마감일 다음 날 0시 10분 넘음) · 제출일을 함께 (쏠T 11-11)
     const I=cs.length?cs.map(i=>{const s=certSubOf(i.id,sid);const lt=s&&certLate(i,s);
       const b=!s?bd('미제출','r'):(s.status==='approved'?bd('통과','g'):s.status==='rejected'?bd('미통과','r'):bd('확인 중','b'))+(lt?bd('늦게 제출','a'):'');
-      return item(b,sm(`${esc(i.title)} · ${rpMD(i.due_date)} 마감${s&&s.submitted_at?` · 제출일 ${rpMD(ymd(new Date(s.submitted_at)))}`:''}`));}).join(''):item(bd('마감 과제 없음','n'));
+      // 미통과 사유(쏠T 11-25): 앱에 적은 사유가 있으면 그 글, 없으면 '오답 분석 미흡' (지금은 사유 칸이 없어 늘 기본 문구)
+      const why=s&&s.status==='rejected'?sm(`사유: ${esc(String(s.reject_reason||'').trim()||'오답 분석 미흡')}`,C.red):'';
+      return item(b,why+sm(`${esc(i.title)} · ${rpMD(i.due_date)} 마감${s&&s.submitted_at?` · 제출일 ${rpMD(ymd(new Date(s.submitted_at)))}`:''}`));}).join(''):item(bd('마감 과제 없음','n'));
     const T=d.exams.length?d.exams.map(({r,ex})=>{
       if(ex&&ex.bundle){
         // 학생마다 시험지가 달라요: 이번 주 공통 부분 점수·학교 평균·최다 오답 + 지난주 오답 다시 풀기는 따로
@@ -4116,7 +4149,7 @@ function parentReportHTML(sid,note,start,end,personal){
   return `<div style="width:794px;box-sizing:border-box;padding:36px 44px 30px;background:#fff;color:${C.ink};font-family:${BF},sans-serif">
     <div class="pb" style="display:flex;justify-content:space-between;align-items:flex-end;border-bottom:3px solid ${C.blue};padding-bottom:10px;margin-bottom:14px"><div><div style="font-family:${TF};font-weight:700;font-size:12px;color:${C.blue}">정말 쏠쏠한 국어</div><div style="font-family:${TF};font-weight:700;font-size:25px">주간 학습 리포트</div></div>
     <div style="text-align:right"><div style="font-family:${TF};font-weight:700;font-size:20px">${esc(u.name)} 학생</div><div style="font-size:12px;color:${C.sub}">${esc(u.school||'')} ${u.grade||''}학년 · ${rpMD(start,1)} ~ ${rpMD(end,1)}</div></div></div>
-    ${noteBox}${personalBox}${table}${rpAreaHTML(u,start,end)}
+    ${rpTestTop(u,weeks)}${noteBox}${personalBox}${table}${rpAreaHTML(u,start,end)}
     <div class="pb" style="font-size:11px;color:#9aa1b0;text-align:center;margin-top:12px">정말 쏠쏠한 국어 · 쏠T · ${rpMK(start)} ~ ${rpMK(end)} 기록</div></div>`;
 }
 function reportRange(){

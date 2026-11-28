@@ -265,6 +265,23 @@ mark{background:rgba(245,158,11,.28);color:var(--text);border-radius:3px;padding
 .exam-timer{position:sticky;top:64px;z-index:15;background:var(--bg2);border:1.5px solid var(--accent);border-radius:var(--radius);padding:10px 14px;margin-bottom:10px;font-size:15px;box-shadow:0 4px 14px rgba(0,0,0,.35)}
 .exam-timer.warn{border-color:var(--amber);color:var(--amber)}
 .exam-timer.danger{border-color:var(--red);color:var(--red)}
+/* 숙제형 시험(11-28): 번호 칸을 바둑판으로 촘촘히 */
+.hw-bar{position:sticky;top:64px;z-index:15;background:var(--bg2);border:1.5px solid var(--accent);border-radius:var(--radius);padding:8px 12px;margin-bottom:10px;font-size:14px;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center}
+.hw-bar .hw-save{font-size:12px;color:var(--text2)}
+.hw-bar .hw-save.err{color:var(--red);font-weight:700}
+.hw-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(74px,1fr));gap:6px}
+.hw-cell{display:flex;align-items:center;gap:4px;border:1px solid var(--border);border-radius:8px;padding:4px 5px;background:var(--bg2);min-width:0}
+.hw-cell.hw-wide{grid-column:1/-1;flex-wrap:wrap}
+.hw-cell.bad{border-color:var(--red);background:var(--red-bg)}
+.hw-cell.miss{border-color:var(--amber);background:var(--amber-bg)}
+.hw-n{font-weight:700;font-size:12px;color:var(--text2);min-width:24px;text-align:right;font-variant-numeric:tabular-nums}
+.hw-in{width:100%;min-width:0;font-size:18px;font-weight:700;text-align:center;padding:5px 0;border:1px solid var(--border2);border-radius:6px;background:var(--bg);color:var(--text)}
+.hw-in{min-width:30px}
+.hw-cell:has(.hw-ans){flex-wrap:wrap;row-gap:0}
+.hw-cell:has(.hw-ans) .hw-in{width:auto;flex:1 1 0}
+.hw-ans{flex-basis:100%;text-align:right;font-size:11px;font-weight:700;color:var(--red);white-space:nowrap;line-height:1.3}
+.hw-sec{grid-column:1/-1;font-weight:700;font-size:13px;margin-top:6px;color:var(--text2)}
+.hw-tbl td,.hw-tbl th{font-size:13px;vertical-align:top}
 .date-in{padding:4px 6px;background:var(--bg2);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:12px;font-family:var(--font);color-scheme:light}
 
 /* ---- 밝은 테마 손질 ---- */
@@ -2419,6 +2436,7 @@ function gradeExam(ex,answers,descPoints){
   return{correct_count:correctCount,points_earned:pointsEarned,points_total:pointsTotal,total_q:(ex.questions||[]).length,score:pointsTotal>0?Math.round(pointsEarned/pointsTotal*100):0};
 }
 function examScoreText(ex,r){
+  if(isHw(ex))return `맞힌 수 ${r.correct_count}/${r.total_q}${hwLate(ex,r)?' <span class="pill amber">늦게 제출</span>':''}`;
   if(descPending(ex,r))return `객관식 ${r.points_earned}/${examObjTotal(ex)}점 · <span class="pill amber">주관식 채점 대기</span>`;
   if(ex&&ex.bundle)return bundleScoreText(ex,r);
   return `${r.points_earned}/${r.points_total}점 (${r.score}%)`;
@@ -2529,6 +2547,22 @@ function bundleScoreText(ex,r){
 }
 function examKind(ex){const ind=(ex.questions||[]).filter(q=>qPart(q)==='개별');return !ind.length?'만점':ind.every(q=>q.pair==='결석')?'결석':'오답';}
 function myAssignedExam(ex){return !!(ex&&ex.assignee_id&&session&&ex.assignee_id===session.id);}
+/* --- 숙제형 시험 (쏠T 11-28): exams.kind='homework' + due_date(마감일). 시간 제한 없음 · 입력하는 대로 저장 · 이어 풀기
+       · 빈칸이 있으면 제출 막기 · 마감 뒤에도 받되 '늦게 제출' · 정답은 쏠T가 '정답 공개'를 누른 뒤에만 · 성적표는 복습테스트 칸이 아니라 숙제 줄 --- */
+function isHw(ex){return !!ex&&ex.kind==='homework';}
+function hwDue(ex){return ex&&ex.due_date?{due_date:String(ex.due_date).slice(0,10)}:null;}
+function hwLate(ex,r){const d=hwDue(ex);return !!(d&&r&&isSubmitted(r)&&r.submitted_at&&new Date(r.submitted_at)>certDeadline(d));}
+function hwDueText(ex){const d=hwDue(ex);return d?certDueText(d):'마감 없음';}
+function hwName(ex){return String((ex&&(ex.bundle||ex.name))||'').replace(/^[^_]*_/,'');}
+// 답이 바르게 들어간 문항인지 (한 개 답: 1~선지 수 숫자 하나, 모두 고르시오: 하나 이상)
+function hwOk(q,a){const n=normAns(a);if(!n)return false;if(q.type!=='obj')return true;const ns=n.split(',').map(Number);if(ns.some(x=>x<1||x>qChoices(q)))return false;return qMulti(q)||ns.length===1;}
+function hwFilled(ex,answers){return (ex.questions||[]).filter(q=>hwOk(q,(answers||{})[q.num])).length;}
+function hwBlank(ex,answers){return (ex.questions||[]).filter(q=>!hwOk(q,(answers||{})[q.num])).map(q=>q.num);}
+// 인증 과제와 이어진 숙제형 시험(쏠T 11-29): cert_items.exam_bundle = 시험 묶음 이름. 학생은 '인증' 탭에서 그 과제를 눌러 답을 넣고,
+// 제출하면 그 과제가 저절로 '완료'(사진·영상 없음, cert_submissions에는 쓰지 않고 시험 제출 기록으로 판단해요)
+function certHwItem(ex){return isHw(ex)&&ex.bundle?db.certItems.find(i=>i.exam_bundle&&i.exam_bundle===ex.bundle)||null:null;}
+function certHwExam(item,sid){return item&&item.exam_bundle?db.exams.find(ex=>isHw(ex)&&ex.bundle===item.exam_bundle&&ex.assignee_id===sid)||null:null;}
+function certHwResp(ex,sid){if(!ex)return null;const u=db.users.find(x=>x.id===sid);const nm=u?u.name:(session&&session.id===sid?session.name:null);return nm?db.examResponses.find(r=>r.exam_id===ex.id&&r.student_name===nm)||null:null;}
 function fmtLeft(sec){sec=Math.max(0,Math.floor(sec));return `${Math.floor(sec/60)}:${String(sec%60).padStart(2,'0')}`;}
 
 /* ===================== 시험 — 문제 유형 ===================== */
@@ -2569,7 +2603,7 @@ function resetExamTags(kind='tag'){const k=TAG_KIND[kind];const el=document.getE
 function tagStats(name,field='tag'){
   const by={};
   db.examResponses.filter(r=>r.student_name===name&&isSubmitted(r)).forEach(r=>{
-    const ex=db.exams.find(x=>x.id===r.exam_id);if(!ex)return;
+    const ex=db.exams.find(x=>x.id===r.exam_id);if(!ex||isHw(ex))return; // 숙제형은 갈래 통계에 안 넣어요 (정답 공개 전 틀린 번호가 보이지 않게)
     const ans=r.answers||{},dp=(r.thoughts&&r.thoughts.__descPoints)||null;
     (ex.questions||[]).forEach(q=>{
       const key=q[field];if(!key)return;
@@ -2769,17 +2803,18 @@ function renderExamAdmin(){
     const tl=[...new Set(list.map(ex=>ex.time_limit||0))];
     const pend=pendOf(list);
     const kinds={오답:0,결석:0,만점:0};list.forEach(ex=>kinds[examKind(ex)]++);
+    const hw=isHw(list[0]);
     const lines=list.map((ex,i)=>{const r=resp[i];const ni=(ex.questions||[]).filter(q=>qPart(q)==='개별').length;
-      return `<div class="row-between" style="padding:6px 0;border-top:1px solid var(--border);gap:6px;font-size:13px"><span><b>${esc(ex.assignee_name||ex.name)}</b> <span style="color:var(--text2)">· 개별 ${ni} + 공통 ${(ex.questions||[]).length-ni}문항</span> ${!r?'<span class="pill">미응시</span>':!isSubmitted(r)?'<span class="pill blue">응시 중</span>':`<span style="color:var(--text2)">${examScoreText(ex,r)}</span>`}</span>
+      return `<div class="row-between" style="padding:6px 0;border-top:1px solid var(--border);gap:6px;font-size:13px"><span><b>${esc(ex.assignee_name||ex.name)}</b> <span style="color:var(--text2)">· ${hw?`${(ex.questions||[]).length}문항`:`개별 ${ni} + 공통 ${(ex.questions||[]).length-ni}문항`}</span> ${!r?'<span class="pill">미응시</span>':!isSubmitted(r)?`<span class="pill blue">${hw?`입력 중 ${hwFilled(ex,r.answers)}/${(ex.questions||[]).length}`:'응시 중'}</span>`:`<span style="color:var(--text2)">${examScoreText(ex,r)}</span>`}</span>
         <span style="display:flex;gap:4px"><button class="btn sm" onclick="editExam('${esc(ex.id)}')">수정</button><button class="btn red sm" onclick="deleteExam('${esc(ex.id)}')">삭제</button></span></div>`;}).join('');
-    const head=`<div class="card"><div class="row-between"><div><span class="pill blue">학생별</span> <strong>${esc(b)}</strong> <span style="color:var(--text2)">· 학생 ${list.length}명 (오답 ${kinds.오답} · 결석 ${kinds.결석} · 만점 ${kinds.만점}) · 제출 ${done}명${doing?` · 응시 중 ${doing}명`:''}</span>
+    const head=`<div class="card"><div class="row-between"><div>${hw?'<span class="pill amber">숙제</span>':'<span class="pill blue">학생별</span>'} <strong>${esc(b)}</strong> <span style="color:var(--text2)">· 학생 ${list.length}명${hw?` · ${esc(hwDueText(list[0]))}`:` (오답 ${kinds.오답} · 결석 ${kinds.결석} · 만점 ${kinds.만점})`} · 제출 ${done}명${doing?` · ${hw?'입력 중':'응시 중'} ${doing}명`:''}</span>
         ${rev===list.length?' <span class="pill green">정답 공개됨</span>':rev?` <span class="pill amber">정답 일부 공개 ${rev}/${list.length}</span>`:' <span class="pill red">정답 비공개</span>'}${pend?` <span class="pill amber">주관식 채점 대기 ${pend}</span>`:''}</div>
         <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn sm" onclick="renderBundleResults(${bi});document.getElementById('exam-results').scrollIntoView({behavior:'smooth',block:'start'})">결과 보기</button><button class="btn sm ${rev===list.length?'':'green'}" onclick="setBundleReveal(${bi},${rev!==list.length})">${rev===list.length?'정답 공개 취소':'정답 한 번에 공개'}</button><button class="btn red sm" onclick="deleteBundle(${bi})">묶음 삭제</button></div></div>
-      <div style="display:flex;align-items:center;gap:6px;margin-top:10px;font-size:12px;color:var(--text2);flex-wrap:wrap">제한시간 (묶음 전체)
+      ${hw?`<div style="margin-top:10px;font-size:12px;color:var(--text2)">숙제형 시험 · 시간 제한 없음 · 학생이 입력하는 대로 저장 · 마감 뒤에도 받고 '늦게 제출'로 표시 · 정답은 '정답 한 번에 공개'를 누르면 보여요</div></div>`:`<div style="display:flex;align-items:center;gap:6px;margin-top:10px;font-size:12px;color:var(--text2);flex-wrap:wrap">제한시간 (묶음 전체)
         <input type="number" min="0" class="date-in" style="width:64px" id="bdtime-${bi}" value="" placeholder="없음"> 분 + 개별 1문항마다
         <input type="number" min="0" class="date-in" style="width:52px" id="bdextra-${bi}" value="" placeholder="0"> 분
         <button class="btn sm" onclick="setBundleTime(${bi})">한 번에 적용</button>
-        <span>${tl.length>1?`현재 학생마다 ${Math.min(...tl)}~${Math.max(...tl)}분`:tl[0]?`현재 ${tl[0]}분`:'현재 제한 없음'} · 비우면 제한 없음 · 학생은 로그인하면 시험 탭에 저절로 떠요(코드 없음)</span></div></div>`;
+        <span>${tl.length>1?`현재 학생마다 ${Math.min(...tl)}~${Math.max(...tl)}분`:tl[0]?`현재 ${tl[0]}분`:'현재 제한 없음'} · 비우면 제한 없음 · 학생은 로그인하면 시험 탭에 저절로 떠요(코드 없음)</span></div></div>`}`;
     return foldGroup('b:'+b,'📦 '+b,`${list.length}명`,pend?`<span class="pill amber">채점 대기 ${pend}</span>`:'',head+`<div class="card" style="padding-top:4px;padding-bottom:4px">${lines}</div>`);
   };
   const groups=[...new Set(db.exams.map(schOf))].sort((a,b)=>(!a)-(!b)||schoolOrder(a,b));
@@ -2832,6 +2867,7 @@ function renderBundleResults(bi){
   const b=typeof bi==='number'?examBundles[bi]:bi;if(!b)return;shownBundle=b;
   const el=document.getElementById('exam-results');
   const list=bundleExams(b);
+  if(list.length&&isHw(list[0])){el.innerHTML=hwResultsHTML(b,list);return;}
   const wrongCnt={};let nSub=0,sum=0;
   const rows=list.map(ex=>{
     const r=db.examResponses.find(x=>x.exam_id===ex.id);const sub=r&&isSubmitted(r);
@@ -2851,6 +2887,42 @@ function renderBundleResults(bi){
     <div style="font-size:12px;color:var(--text2);margin-top:4px">평균·많이 틀린 문항은 공통 부분만 계산해요. 많이 틀린 영역은 공통·개별 모두 넣어 "틀린 수/푼 수"로 보여 줘요. "공통 n번"은 이번 주 복습테스트의 n번째 문항이에요${commonFirst?'(이 묶음은 공통이 1번부터라 학생 시험지 번호와 같아요. 개별 문항은 그 뒤 번호예요)':'(이 묶음은 개별 문항이 앞에 있어서, 학생 시험지에서는 공통 번호가 개별 문항 수만큼 뒤로 밀려 있어요)'}.</div>
     <div style="font-size:12px;color:var(--text2);margin-top:4px">틀린 번호는 그 학생 시험지 번호예요. <span class="wn ind">주황</span> = 지난주 오답 다시 풀기, <span class="wn">회색</span> = 이번 주 공통.</div></div>
     <div class="res-wrap"><table class="simple res-tbl" style="min-width:680px"><thead><tr><th>학생</th><th>구분</th><th>지난주 오답 다시 풀기</th><th>이번 주 공통</th><th>틀린 번호</th><th></th></tr></thead><tbody>${rows}</tbody></table></div><div id="desc-grade-area" style="margin-top:12px"></div>`;
+}
+// 숙제형 결과 (쏠T 11-28): 학생별 맞힌 수·틀린 번호 / 문항별 틀린 학생 수(많이 틀린 순)+이름 / 조항(area)별 묶음
+// 학생 시험지 번호 = q.num (모두 같은 문제지). 제출한 학생만 셈
+function hwResultsHTML(b,list){
+  const pairs=list.map(ex=>({ex,r:db.examResponses.find(x=>x.exam_id===ex.id)}));
+  const subs=pairs.filter(p=>p.r&&isSubmitted(p.r));
+  const ex0=list[0],qs=ex0.questions||[],N=qs.length;
+  const late=subs.filter(p=>hwLate(p.ex,p.r)).length;
+  const avg=subs.length?Math.round(subs.reduce((a,p)=>a+(p.r.correct_count||0),0)/subs.length*10)/10:null;
+  // 문항별
+  const per=qs.map(q=>({q,who:subs.filter(p=>{const mq=(p.ex.questions||[]).find(x=>String(x.num)===String(q.num))||q;return !qRight(mq,p.r.answers);}).map(p=>({name:p.ex.assignee_name||p.r.student_name,a:p.r.answers[q.num]}))}));
+  const bad=per.filter(x=>x.who.length).sort((a,b)=>b.who.length-a.who.length||(+a.q.num)-(+b.q.num));
+  // 조항: areas(여러 개, 쏠T 11-28)가 있으면 그것, 없으면 area 하나
+  const areasOf=q=>{const a=Array.isArray(q.areas)?q.areas.map(x=>String(x).trim()).filter(Boolean):[];return a.length?[...new Set(a)]:[String(q.area||'').trim()||'(조항 없음)'];};
+  const area=q=>areasOf(q).join(' · ');
+  // 조항별: 문항 수, 틀린 횟수 / 푼 횟수(문항 수 × 제출 학생 수). 조항이 여러 개인 문항은 붙은 조항마다 따로 세요 (한 학생이 틀리면 조항마다 1)
+  const by={};per.forEach(x=>areasOf(x.q).forEach(k=>{const g=by[k]||(by[k]={k,n:0,wrong:0,nums:[],first:+x.q.num});g.n++;g.wrong+=x.who.length;if(x.who.length)g.nums.push(x);}));
+  const groups=Object.values(by).sort((a,b)=>(b.wrong/b.n)-(a.wrong/a.n)||b.wrong-a.wrong||a.first-b.first);
+  const pct=(w,n)=>n?Math.round(w/n*100):0;
+  const rows=pairs.map(({ex,r})=>{
+    const sub=r&&isSubmitted(r);
+    const st=!r?'<span class="pill">미시작</span>':!sub?`<span class="pill blue">입력 중 ${hwFilled(ex,r.answers)}/${N}</span>`:`<span class="pill green">제출</span>${hwLate(ex,r)?' <span class="pill amber">늦게 제출</span>':''}`;
+    return `<tr><td data-l="학생">${esc(ex.assignee_name||ex.name)}</td><td data-l="상태">${st}${sub&&r.submitted_at?`<div style="font-size:11px;color:var(--text2)">${esc(mdWd(ymd(new Date(r.submitted_at))))} ${new Date(r.submitted_at).toTimeString().slice(0,5)}</div>`:''}</td><td data-l="맞힌 수">${sub?`<b>${r.correct_count}</b>/${r.total_q}`:'-'}</td><td data-l="틀린 번호" class="wn-td">${wrongNumsHTML(ex,r)}</td>
+      <td class="btn-td">${r?`<button class="btn sm" onclick="allowRetake('${esc(ex.id)}','${esc(r.student_name)}')">재응시 허용</button>`:''}</td></tr>`;
+  }).join('');
+  const nameList=who=>who.map(w=>`${esc(w.name)}<span style="color:var(--text2)">(${esc(fmtAns(w.a)||'-')})</span>`).join(', ');
+  const qTbl=bad.length?`<div class="res-wrap"><table class="simple hw-tbl" style="min-width:560px"><thead><tr><th>번호</th><th>조항</th><th>정답</th><th>틀린 학생</th><th>틀린 학생 (그 학생이 쓴 답)</th></tr></thead><tbody>${bad.map(x=>`<tr><td><b>${esc(x.q.num)}번</b></td><td>${esc(area(x.q))}</td><td>${esc(fmtAns(x.q.answer))}</td><td><b style="color:var(--red)">${x.who.length}</b>/${subs.length}명</td><td>${nameList(x.who)}</td></tr>`).join('')}</tbody></table></div>`:'<div class="empty-hint">틀린 문항이 없어요.</div>';
+  const aTbl=`<div class="res-wrap"><table class="simple hw-tbl" style="min-width:520px"><thead><tr><th>조항</th><th>문항</th><th>틀린 횟수</th><th>오답률</th><th>많이 틀린 번호 (틀린 학생 수)</th></tr></thead><tbody>${groups.map(g=>`<tr><td><b>${esc(g.k)}</b></td><td style="white-space:nowrap">${g.n}개</td><td style="white-space:nowrap">${g.wrong}/${g.n*subs.length}</td><td style="white-space:nowrap"><b style="color:${pct(g.wrong,g.n*subs.length)>=30?'var(--red)':'inherit'}">${pct(g.wrong,g.n*subs.length)}%</b></td><td>${g.nums.sort((a,b)=>b.who.length-a.who.length||(+a.q.num)-(+b.q.num)).slice(0,12).map(x=>`${esc(x.q.num)}(${x.who.length})`).join(' · ')||'<span style="color:var(--green)">모두 맞힘</span>'}${g.nums.length>12?` 외 ${g.nums.length-12}개`:''}</td></tr>`).join('')}</tbody></table></div>`;
+  return `<div class="card"><span class="pill amber">숙제</span> <strong>${esc(b)}</strong> <span style="color:var(--text2);font-size:12px">· ${esc(hwDueText(ex0))} · 제출 ${subs.length}/${list.length}명${late?` (늦게 ${late}명)`:''}${avg!=null?` · 평균 맞힌 수 ${avg}/${N}`:''}</span>
+    <div style="font-size:12px;color:var(--text2);margin-top:4px">제출한 학생만 세요. 번호는 학생 문제지 번호와 같아요. 틀린 학생 이름 옆 괄호는 그 학생이 쓴 답이에요.</div></div>
+    <div class="section-head" style="margin-top:12px"><h2 style="font-size:16px">학생별</h2></div>
+    <div class="res-wrap"><table class="simple res-tbl" style="min-width:600px"><thead><tr><th>학생</th><th>상태</th><th>맞힌 수</th><th>틀린 번호</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+    <div class="section-head" style="margin-top:12px"><h2 style="font-size:16px">문항별 · 많이 틀린 순</h2><span style="font-size:12px;color:var(--text2)">틀린 학생이 있는 문항 ${bad.length}개 · 모두 맞힌 문항 ${N-bad.length}개</span></div>
+    ${subs.length?qTbl:'<div class="empty-hint">아직 제출한 학생이 없어요.</div>'}
+    <div class="section-head" style="margin-top:12px"><h2 style="font-size:16px">조항별 · 오답률 높은 순</h2><span style="font-size:12px;color:var(--text2)">조항이 여러 개 붙은 문항은 조항마다 따로 세요 (틀리면 붙은 조항마다 1)</span></div>
+    ${subs.length?aTbl:'<div class="empty-hint">아직 제출한 학생이 없어요.</div>'}`;
 }
 // 결과 화면 다시 그리기 (묶음 시험이면 묶음 결과로)
 function refreshExamResults(examId){const ex=db.exams.find(x=>x.id===examId);if(ex&&ex.bundle)renderBundleResults(ex.bundle);else renderExamResults(examId);}
@@ -2938,6 +3010,8 @@ async function readBundleFile(inp){
     if(q.points!=null&&!(Number(q.points)>=0))errs.push(`${where}: 배점이 숫자가 아니에요.`);
     if(q.tag&&!tags.includes(q.tag))(badTag[q.tag]=badTag[q.tag]||[]).push(where);
     ['work','area','detail'].forEach(k=>{if(q[k]!=null&&typeof q[k]!=='string')errs.push(`${where}: ${k}는 글자로 써야 해요.`);});
+    // areas: 조항 여러 개 (숙제형, 쏠T 11-28) — ["제6항 구개음화","제30항 사이시옷"]
+    if(q.areas!=null&&!(Array.isArray(q.areas)&&q.areas.length&&q.areas.every(x=>typeof x==='string'&&x.trim())))errs.push(`${where}: areas는 ["제6항 …","제30항 …"]처럼 글자 목록이어야 해요.`);
     if(!String(q.work||'').trim()&&(String(q.area||'').trim()||String(q.detail||'').trim()))warns.push(`${where}: area·detail은 있는데 work(작품·단원)가 비어 있어서 '틀린 영역'에 안 잡혀요.`);
   };
   common.forEach((q,i)=>chkQ(q,`공통 ${i+1}번`));
@@ -2969,7 +3043,8 @@ function buildBundleExams(up,defPts,timeLimit,extra){
   const mk=(q,num,extra)=>Object.assign({num,type:q.type||'obj',points:q.points!=null?Number(q.points):defPts,
     answer:(q.type||'obj')==='obj'?normAns(Array.isArray(q.answer)?q.answer.join(','):q.answer):String(q.answer??'').trim()},
     (q.type||'obj')==='obj'&&q.choices!=null&&Number(q.choices)!==5?{choices:Number(q.choices)}:{},q.multi?{multi:true}:{},
-    ...['work','area','detail'].map(k=>String(q[k]??'').trim()?{[k]:String(q[k]).trim()}:{}),{explanation:q.explanation||'',tag:q.tag||null,subtag:q.subtag||null,bank_id:q.bank_id??null},extra);
+    ...['work','area','detail'].map(k=>String(q[k]??'').trim()?{[k]:String(q[k]).trim()}:{}),
+    ...(Array.isArray(q.areas)&&q.areas.length?[{areas:[...new Set(q.areas.map(x=>String(x).trim()).filter(Boolean))]},String(q.area??'').trim()?{}:{area:String(q.areas[0]).trim()}]:[]),{explanation:q.explanation||'',tag:q.tag||null,subtag:q.subtag||null,bank_id:q.bank_id??null},extra);
   return up.rows.map(({u,ind})=>{
     const qs=[];
     // 순서: 공통 1번부터 → 개별(지난주 오답 다시 풀기)이 뒤 (쏠T 결정 11-07). 채점·성적표는 part·ci 표시로 계산해서 순서와 상관없어요.
@@ -3021,7 +3096,27 @@ async function uploadBundle(){
 }
 
 /* ===================== 시험 — 학생 ===================== */
-function stopExamTimers(){[examTick,examPoll].forEach(t=>t&&clearInterval(t));if(examDraftTimer)clearTimeout(examDraftTimer);examTick=examPoll=examDraftTimer=null;}
+// 화면을 떠나기 전에 아직 안 보낸 임시 저장이 있으면 바로 보내요 (숙제형에서 마지막 입력이 사라지지 않게)
+let examDraftFn=null,hwUnsaved=false; // hwUnsaved: 이 기기 입력 중 아직 서버에 못 넣은 것이 있음(저장 실패·저장 중)
+function flushExamDraft(){if(examDraftTimer){clearTimeout(examDraftTimer);examDraftTimer=null;}const f=examDraftFn;examDraftFn=null;return f?f():null;}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flushExamDraft();else hwReloadFromServer();});
+// 숙제형: 다른 기기에서 입력했을 수 있으니 창이 다시 보일 때 서버 답으로 칸을 새로 채워요 (숨길 때 이 기기 입력은 이미 저장됨)
+async function hwReloadFromServer(){
+  const ex=currentExamTaking;if(!ex||!isHw(ex)||!session||!document.getElementById('hw-prog'))return;
+  if(hwUnsaved||examDraftTimer||examDraftFn)return; // 이 기기 입력을 아직 저장하지 못했으면 불러오지 않아요 (빈칸으로 덮이지 않게)
+  const{data,error}=await sb.from('exam_responses').select('*').eq('exam_id',ex.id).eq('student_name',session.name);
+  if(error||!data||!data[0])return;
+  const r=myResp(ex);if(r)Object.assign(r,data[0]);else db.examResponses.push(data[0]);
+  if(currentExamTaking!==ex)return;
+  if(isSubmitted(data[0])){renderExamTake(ex,true);return;}
+  const a=data[0].answers||{};
+  (ex.questions||[]).forEach(q=>{const el=document.getElementById('eqa-'+q.num);if(!el||el===document.activeElement)return;
+    if(!normAns(a[q.num]))return; // 서버에 답이 있는 번호만 채워요
+    if(el.dataset.multi){const on=normAns(a[q.num]).split(',');el.querySelectorAll('input').forEach(c=>c.checked=on.includes(c.value));}else el.value=a[q.num];});
+  hwProgress(ex);hwSaveMsg('다른 기기 입력까지 불러왔어요');
+}
+window.addEventListener('pagehide',()=>flushExamDraft());
+function stopExamTimers(){[examTick,examPoll].forEach(t=>t&&clearInterval(t));flushExamDraft();examTick=examPoll=examDraftTimer=null;}
 function myResp(ex){return db.examResponses.find(r=>r.exam_id===ex.id&&r.student_name===session.name);}
 async function loadExamByCode(){
   const code=document.getElementById('ex-code').value.trim().toUpperCase();
@@ -3046,6 +3141,14 @@ async function openExam(ex){
   currentExamTaking=ex;
   const mine=myResp(ex);
   if(mine&&isSubmitted(mine)){renderExamTake(ex,true);return;}
+  // 숙제형: 처음 열 때 '입력 중' 기록을 만들어 두면 그다음부터 입력하는 대로 저장돼요 (시간 제한 없음, 묻지 않고 바로)
+  if(isHw(ex)&&!mine){
+    const now=new Date().toISOString();
+    const row={exam_id:ex.id,student_name:session.name,answers:{},score:0,correct_count:0,total_q:ex.total_q,points_earned:0,points_total:0,submitted_at:now,thoughts:{__submitted:false,__startedAt:now}};
+    const{error}=await sb.from('exam_responses').upsert(row,{onConflict:'exam_id,student_name',ignoreDuplicates:true}); // 다른 기기에서 막 시작한 기록은 덮지 않아요
+    if(error){notify('시작 실패: '+error.message,'error');currentExamTaking=null;return;}
+    db.examResponses.push(row);renderMyAssignedExams();
+  }
   if(ex.time_limit){
     if(!mine){
       if(!confirm(`이 시험은 제한시간이 ${ex.time_limit}분이에요.\n시작하면 타이머가 멈추지 않고, 시간이 끝나면 자동으로 제출돼요.\n제출은 한 번만 할 수 있어요. 시작할까요?`)){currentExamTaking=null;return;}
@@ -3090,15 +3193,36 @@ function collectExamAnswers(ex){
   return answers;
 }
 // 제한시간 시험은 입력할 때마다 답안을 임시 저장 (새로고침해도 이어서)
+// 숙제형 시험도 같은 방법으로 저장해요 (11-28)
 function onExamInput(){
-  const ex=currentExamTaking;if(!ex||!ex.time_limit)return;
+  const ex=currentExamTaking;if(!ex||!(ex.time_limit||isHw(ex)))return;
   if(examDraftTimer)clearTimeout(examDraftTimer);
-  examDraftTimer=setTimeout(async()=>{
+  const hw=isHw(ex);
+  if(hw){hwUnsaved=true;hwProgress(ex);hwSaveMsg('입력 중…');}
+  examDraftFn=async()=>{
     const r=myResp(ex);if(!r||isSubmitted(r))return;
     const answers=collectExamAnswers(ex);
     const{error}=await sb.from('exam_responses').update({answers}).eq('exam_id',ex.id).eq('student_name',session.name);
     if(!error)r.answers=answers;
-  },1500);
+    if(hw&&!error&&!examDraftTimer&&!examDraftFn)hwUnsaved=false;
+    if(hw)hwSaveMsg(error?'저장 실패 — 인터넷 연결을 확인하고 아무 칸이나 다시 눌러 주세요':`저장됨 ${new Date().toTimeString().slice(0,5)}`,!!error);
+  };
+  examDraftTimer=setTimeout(()=>{examDraftTimer=null;flushExamDraft();},hw?800:1500);
+}
+function hwSaveMsg(t,err){const el=document.getElementById('hw-save');if(el){el.textContent=t;el.classList.toggle('err',!!err);}}
+function hwProgress(ex){
+  const el=document.getElementById('hw-prog');if(!el)return;
+  const a=collectExamAnswers(ex),n=(ex.questions||[]).length,f=hwFilled(ex,a);
+  el.innerHTML=`입력 <b>${f}</b>/${n}${f===n?' <span class="pill green">모두 입력</span>':` · 남은 ${n-f}문항`}`;
+}
+// 숙제형 한 칸: 숫자만 받고, 바른 숫자면 다음 칸으로 넘어가요
+function onHwInput(el){
+  const v=el.value.replace(/[^0-9]/g,'').slice(-1);el.value=v;
+  const cell=el.closest('.hw-cell'),max=Number(el.dataset.max)||5;
+  const bad=v!==''&&(+v<1||+v>max);
+  if(cell){cell.classList.toggle('bad',bad);cell.classList.remove('miss');}
+  if(v&&!bad){const all=[...document.querySelectorAll('#exam-take-area .hw-in')];const nx=all[all.indexOf(el)+1];if(nx&&!nx.disabled){nx.focus();nx.select&&nx.select();}}
+  onExamInput();
 }
 // 모두 고르시오: 1~N 번호를 눌러 여러 개 고르기 (누른 번호는 파랗게)
 function multiPickHtml(q,prev,dis){
@@ -3106,7 +3230,35 @@ function multiPickHtml(q,prev,dis){
   return `<div style="font-size:12px;color:var(--text2);margin-top:6px">맞는 것을 모두 누르세요 (다시 누르면 취소)</div>
     <div class="mpick" id="eqa-${q.num}" data-multi="1" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">${Array.from({length:qChoices(q)},(_,i)=>i+1).map(n=>`<label style="display:inline-flex;align-items:center;gap:4px;border:1px solid var(--border,#d6dae1);border-radius:8px;padding:6px 10px;min-width:44px;cursor:pointer;font-weight:700"><input type="checkbox" value="${n}" ${on.includes(String(n))?'checked':''} onchange="onExamInput()" ${dis}>${n}</label>`).join('')}</div>`;
 }
+// 숙제형 풀기 화면: 번호 칸 바둑판 (50문항마다 소제목), 위에 입력 수·저장 상태
+function renderHwTake(ex,readOnly){
+  if(!readOnly)hwUnsaved=false; // 서버에서 읽은 답으로 새로 그리니 '못 넣은 입력' 없음
+  const el=document.getElementById('exam-take-area');
+  const mine=myResp(ex);const ans=(mine&&mine.answers)||{};const dis=readOnly?'disabled':'';
+  const showKey=readOnly&&ex.answers_revealed;
+  const qs=ex.questions||[];
+  const cells=qs.map((q,i)=>{
+    const prev=ans[q.num]||'';
+    const sec=i%50===0?`<div class="hw-sec">${q.num}~${(qs[Math.min(i+49,qs.length-1)]||q).num}번</div>`:'';
+    const wrong=showKey&&!qRight(q,ans);
+    const key=wrong?`<span class="hw-ans">정답 ${esc(fmtAns(q.answer))}</span>`:'';
+    if(q.type==='obj'&&qMulti(q))return `${sec}<div class="hw-cell hw-wide${wrong?' bad':''}" id="hwc-${q.num}"><span class="hw-n">${q.num}</span><span style="font-size:12px;font-weight:700">모두 고르시오</span>${key}<div style="flex-basis:100%">${multiPickHtml(q,prev,dis)}</div></div>`;
+    const max=qChoices(q);
+    return `${sec}<label class="hw-cell${wrong?' bad':''}" id="hwc-${q.num}"><span class="hw-n">${q.num}</span><input class="hw-in" id="eqa-${q.num}" type="text" inputmode="numeric" autocomplete="off" maxlength="${max>9?2:1}" data-max="${max}" value="${esc(prev)}" onfocus="this.select()" oninput="onHwInput(this)" aria-label="${q.num}번 답" ${dis}>${key}</label>`;
+  }).join('');
+  const r=mine;const late=r&&isSubmitted(r)&&hwLate(ex,r);
+  el.innerHTML=`${readOnly?'':`<div class="hw-bar"><span id="hw-prog"></span><span class="hw-save" id="hw-save">입력하는 대로 저장돼요</span></div>`}
+    <div class="card"><span class="pill amber">숙제</span> <strong>${esc(ex.bundle||ex.name)}</strong> <span style="color:var(--text2)">· 총 ${qs.length}문항 · ${esc(hwDueText(ex))}</span>
+      ${readOnly?`<div style="margin-top:6px"><span class="pill green">제출 완료</span>${late?' <span class="pill amber">늦게 제출</span>':''}</div>`
+        :`<div style="margin-top:6px;font-size:12.5px;line-height:1.6;color:var(--text2)">• 시간 제한이 없어요. 입력하는 대로 저장되니 나눠서 풀고 나중에 <b>이어서 풀기</b>로 계속해도 돼요.<br>• 칸에 답 번호(1~5)를 누르면 다음 칸으로 넘어가요. 이미 쓴 칸을 누르면 숫자가 선택돼서 바로 고쳐 쓸 수 있어요.<br>${qs.some(q=>q.type==='obj'&&qMulti(q))?`• <b>${qs.filter(q=>q.type==='obj'&&qMulti(q)).map(q=>q.num).join('·')}번</b>은 모두 고르시오예요. 맞는 번호를 모두 눌러요(다음 칸으로 저절로 안 넘어가요).<br>`:''}• <b>모든 번호에 답을 써야 제출</b>할 수 있어요. 제출은 한 번만 할 수 있어요.${certPastDue(hwDue(ex)||{})?'<br>• <b style="color:var(--red)">마감이 지났어요. 지금 내면 \'늦게 제출\'로 표시돼요.</b>':''}</div>`}</div>
+    ${readOnly?'<div id="exam-result-box"></div>':''}
+    <div class="card"><div class="hw-grid">${cells}</div></div>
+    ${readOnly?'':'<button class="btn blue" id="exam-submit-btn" onclick="submitExam(false)">제출하기</button>'}`;
+  if(!readOnly)hwProgress(ex);
+  if(readOnly&&mine)renderExamResultBox(ex,mine);
+}
 function renderExamTake(ex,readOnly){
+  if(isHw(ex))return renderHwTake(ex,readOnly);
   const el=document.getElementById('exam-take-area');
   const mine=myResp(ex);
   const nInd=(ex.questions||[]).filter(q=>qPart(q)==='개별').length,nCom=(ex.questions||[]).length-nInd;
@@ -3130,7 +3282,21 @@ function renderExamTake(ex,readOnly){
 }
 async function submitExam(auto){
   const ex=currentExamTaking;if(!ex)return;
-  if(!auto&&!confirm('제출하면 다시 고칠 수 없어요. 제출할까요?'))return;
+  // 숙제형: 빈칸(또는 잘못 쓴 칸)이 있으면 제출을 막고 남은 번호를 알려 줘요
+  if(isHw(ex)&&!auto){
+    const blank=hwBlank(ex,collectExamAnswers(ex));
+    document.querySelectorAll('#exam-take-area .hw-cell.miss').forEach(c=>c.classList.remove('miss'));
+    if(blank.length){
+      blank.forEach(n=>{const c=document.getElementById('hwc-'+n);if(c)c.classList.add('miss');});
+      const c0=document.getElementById('hwc-'+blank[0]);if(c0)c0.scrollIntoView({behavior:'smooth',block:'center'});
+      notify(`아직 답을 안 쓴 번호가 ${blank.length}개 있어요: ${blank.slice(0,20).join(', ')}번${blank.length>20?` 외 ${blank.length-20}개`:''}. 노란 칸을 채운 뒤 제출해 주세요.`,'error');
+      return;
+    }
+    if(!confirm(`${(ex.questions||[]).length}문항을 모두 입력했어요.${certPastDue(hwDue(ex)||{})?"\n마감이 지나서 '늦게 제출'로 표시돼요.":''}\n제출하면 다시 고칠 수 없어요. 제출할까요?`))return;
+  }
+  else if(!auto&&!confirm('제출하면 다시 고칠 수 없어요. 제출할까요?'))return;
+  // 제출할 땐 기다리던 임시 저장을 버려요 (제출 답안에 같은 답이 들어가요)
+  if(examDraftTimer){clearTimeout(examDraftTimer);examDraftTimer=null;}examDraftFn=null;
   const btn=document.getElementById('exam-submit-btn');if(btn)btn.disabled=true;
   // 이미 제출된 기록이 있으면 막기 (다른 기기·새로고침 대비)
   const{data:fresh}=await sb.from('exam_responses').select('*').eq('exam_id',ex.id).eq('student_name',session.name);
@@ -3150,13 +3316,21 @@ async function submitExam(auto){
   if(exist)Object.assign(exist,payload);else db.examResponses.push(payload);
   renderExamTake(ex,true);
   renderMyExamResults();renderMyAssignedExams();try{renderMyReportCard();}catch(e){}
-  notify(auto?'시간이 끝나 자동으로 제출됐어요.':'시험을 제출했습니다.',auto?'info':'success');
+  notify(auto?'시간이 끝나 자동으로 제출됐어요.':isHw(ex)?`숙제를 제출했어요. 맞힌 수 ${g.correct_count}/${g.total_q}${certHwItem(ex)?' · 인증 과제도 완료됐어요':''}`:'시험을 제출했습니다.',auto?'info':'success');
+  if(isHw(ex)){try{renderCertMy();}catch(e){}}
 }
 function renderExamResultBox(ex,resp){
   const box=document.getElementById('exam-result-box');
   if(!box)return;
   // 정답·해설은 쏠T가 "정답 공개"를 눌러야 보여요
   const wrong=(ex.questions||[]).filter(q=>q.type==='obj'&&!qRight(q,resp.answers));
+  // 숙제형: 점수(맞힌 수)만 먼저, 정답 공개 뒤에는 틀린 번호를 한 줄씩 짧게 (칸에도 빨간 표시 + 정답)
+  if(isHw(ex)){
+    box.innerHTML=`<div class="card"><strong>채점 결과</strong> · ${examScoreText(ex,resp)}</div>`+(ex.answers_revealed
+      ?(wrong.length?`<div class="card"><strong>틀린 번호 ${wrong.length}개</strong><div style="font-size:13px;line-height:1.8;margin-top:4px">${wrong.map(q=>`<span style="display:inline-block;margin-right:10px"><b>${esc(q.num)}번</b> 내 답 ${esc(fmtAns(resp.answers[q.num])||'-')} → 정답 <b style="color:var(--red)">${esc(fmtAns(q.answer))}</b></span>`).join('')}</div></div>`:'<div class="empty-hint">모두 맞혔어요!</div>')
+      :'<div class="empty-hint">틀린 번호와 정답은 쏠T가 해설 강의 뒤에 공개해요.</div>');
+    return;
+  }
   const detail=ex.answers_revealed
     ?(wrong.length?wrong.map(q=>`<div class="card"><strong>${q.num}번</strong>${q.tag?` <span class="pill blue">${esc(q.tag)}</span>`:''}${q.subtag?` <span class="pill amber">${esc(q.subtag)}</span>`:''} 오답 · 내 답 ${esc(fmtAns(resp.answers[q.num])||'-')} · 정답 ${esc(fmtAns(q.answer))}${qMulti(q)?`<div style="font-size:13px;color:var(--amber);margin-top:2px">${multiNote(q,resp.answers[q.num])}</div>`:''}${q.explanation?`<div style="color:var(--text2);margin-top:4px">${esc(q.explanation)}</div>`:''}</div>`).join(''):'<div class="empty-hint">객관식을 모두 맞혔어요!</div>')
     :'<div class="empty-hint">정답과 해설은 쏠T가 공개하면 볼 수 있어요.</div>';
@@ -3178,9 +3352,12 @@ async function toggleRevealAnswers(id){
 }
 function renderMyAssignedExams(){
   const el=document.getElementById('my-assigned-exams');if(!el||!session||session.role==='teacher')return;
-  const list=db.exams.filter(ex=>myAssignedExam(ex)&&!(myResp(ex)&&isSubmitted(myResp(ex))));
+  const list=db.exams.filter(ex=>myAssignedExam(ex)&&!certHwItem(ex)&&!(myResp(ex)&&isSubmitted(myResp(ex)))); // 인증 과제와 이어진 숙제는 '인증' 탭에만
   el.innerHTML=list.length?`<div class="section-head"><h2>나에게 온 시험</h2></div>`+list.map(ex=>{
     const r=myResp(ex);const nInd=(ex.questions||[]).filter(q=>qPart(q)==='개별').length;
+    if(isHw(ex)){const n=(ex.questions||[]).length,f=r?hwFilled(ex,r.answers):0,past=certPastDue(hwDue(ex)||{});
+      return `<div class="card row-between"><div><span class="pill amber">숙제</span> <strong>${esc(ex.bundle||ex.name)}</strong><div style="font-size:12px;color:${past?'var(--red)':'var(--text2)'};margin-top:2px">총 ${n}문항 · ${esc(hwDueText(ex))}${r?` · 입력 ${f}/${n}`:''}${past?' · 지금 내면 늦게 제출':''}</div></div>
+      <button class="btn blue sm" onclick="openAssignedExam('${esc(ex.id)}')">${r?'이어서 풀기':'시작하기'}</button></div>`;}
     return `<div class="card row-between"><div><strong>${esc(ex.bundle||ex.name)}</strong><div style="font-size:12px;color:var(--text2);margin-top:2px">총 ${(ex.questions||[]).length}문항${nInd?` (${indivLabel(ex)} ${nInd}문제 포함)`:''}${ex.time_limit?` · 제한 ${ex.time_limit}분`:''}</div></div>
       <button class="btn blue sm" onclick="openAssignedExam('${esc(ex.id)}')">${r?'이어서 풀기':'시작하기'}</button></div>`;
   }).join(''):'';
@@ -3240,7 +3417,10 @@ async function loadCert(){
   db.certSubmissions=error?[]:(data||[]);
 }
 // 학생의 가장 최근 제출 (재제출하면 예전 거절 기록은 지워져요)
-function certSubOf(itemId,sid){return db.certSubmissions.filter(s=>s.item_id===itemId&&s.student_id===sid).sort((a,b)=>new Date(b.submitted_at||0)-new Date(a.submitted_at||0))[0]||null;}
+function certSubOf(itemId,sid){
+  const it=db.certItems.find(x=>x.id===itemId);
+  if(it&&it.exam_bundle){const ex=certHwExam(it,sid),r=certHwResp(ex,sid);return r&&isSubmitted(r)?{id:'hw:'+ex.id,item_id:itemId,student_id:sid,status:'approved',submitted_at:r.submitted_at,photo_url:null,hw:{ex,r}}:null;}
+  return db.certSubmissions.filter(s=>s.item_id===itemId&&s.student_id===sid).sort((a,b)=>new Date(b.submitted_at||0)-new Date(a.submitted_at||0))[0]||null;}
 function certLate(item,sub){return !!(item.due_date&&sub&&sub.submitted_at&&new Date(sub.submitted_at)>certDeadline(item));}
 // 상태: approved 통과 / pending 확인 대기 / rejected 미통과 / missing 미제출(마감 지남) / open 미제출(마감 전)
 function certState(item,sub){
@@ -3384,7 +3564,10 @@ function certItemAdminHtml(item){
   // 학교별로 묶기
   const groups={};rows.forEach(r=>{const k=r.u.school||'학교 미지정';(groups[k]=groups[k]||[]).push(r);});
   const schoolNames=Object.keys(groups).sort((a,b)=>(a==='학교 미지정')-(b==='학교 미지정')||a.localeCompare(b));
-  const subRow=r=>`<div class="row-between" style="padding:6px 0;border-top:1px solid var(--border);gap:8px">
+  const subRow=r=>r.sub.hw?`<div class="row-between" style="padding:6px 0;border-top:1px solid var(--border);gap:8px">
+      <span>${esc(r.u.name)}${certLate(item,r.sub)?' <span class="pill amber">늦게 제출</span>':''}</span>
+      <span class="pill green">완료 · 맞힌 수 ${r.sub.hw.r.correct_count}/${r.sub.hw.r.total_q||(r.sub.hw.ex.questions||[]).length}</span></div>`
+    :`<div class="row-between" style="padding:6px 0;border-top:1px solid var(--border);gap:8px">
       <span>${esc(r.u.name)}${certLate(item,r.sub)?' <span class="pill amber">늦게 제출</span>':''}${certLinks(r.sub.photo_url,r.sub.id)}${item.type==='photo'&&r.sub.status==='approved'&&!r.sub.photo_url?' · <span style="color:var(--text3);font-size:12px">사진 정리됨</span>':''}</span>
       ${r.state==='pending'?`<div style="display:flex;gap:6px"><button class="btn green sm" onclick="setCertStatus('${esc(r.sub.id)}','approved')">통과</button><button class="btn red sm" onclick="setCertStatus('${esc(r.sub.id)}','rejected')">미통과</button></div>`
         :r.state==='approved'?`<span style="display:flex;gap:6px;align-items:center">${certPill('approved')}<button class="btn sm" onclick="setCertStatus('${esc(r.sub.id)}','rejected')">미통과로</button></span>`
@@ -3400,8 +3583,9 @@ function certItemAdminHtml(item){
   }).join('');
   return `<div class="card">
     <div class="row-between" style="gap:8px;align-items:flex-start">
-      <div><strong>${esc(item.title)}</strong> ${item.type==='photo'?'<span class="pill amber">사진·영상</span>':'<span class="pill blue">체크</span>'}
+      <div><strong>${esc(item.title)}</strong> ${item.exam_bundle?'<span class="pill blue">답 입력</span>':item.type==='photo'?'<span class="pill amber">사진·영상</span>':'<span class="pill blue">체크</span>'}
         <div style="font-size:12px;color:var(--text2);margin-top:2px">${esc(w?w.name:'')} · <span style="color:${past?'var(--red)':'var(--text2)'}">${certDueText(item)}</span> · 대상 <b>${esc(certTargetText(item))}</b></div>
+        ${item.exam_bundle?`<div style="font-size:12px;color:var(--text2);margin-top:2px">학생이 앱에 답을 넣고 제출하면 저절로 완료돼요. 문항별·조항별 결과와 정답 공개는 '시험' 탭 「${esc(String(item.exam_bundle).replace(/^[^_]*_/,''))}」에서.${db.exams.some(ex=>isHw(ex)&&ex.bundle===item.exam_bundle)?'':' <b style="color:var(--red)">아직 시험이 안 올라왔어요.</b>'}</div>`:''}
         <div style="font-size:12px;color:var(--text2);margin-top:2px">제출 ${submitted}/${students.length} · 통과 ${cnt('approved')} · 확인 대기 ${cnt('pending')} · 미통과 ${cnt('rejected')}${past?` · <b style="color:var(--red)">미제출 ${cnt('missing')}</b>`:''}</div></div>
       <div style="display:flex;gap:6px;flex-shrink:0"><button class="btn sm" onclick="certEditId='${esc(item.id)}';renderCertAdmin()">수정</button><button class="btn red sm" onclick="deleteCertItem('${esc(item.id)}')">삭제</button></div>
     </div>
@@ -3873,7 +4057,7 @@ function weakTagCardHTML(name){
   return `<div class="card"><div class="row-between"><strong>시험 유형 분석</strong><span style="font-size:12px;color:var(--text2)">누적</span></div>${part('갈래',all)}${part('세부유형',allSub)}</div>`;
 }
 function areaCardHTML(name){
-  const r=db.examResponses.filter(x=>x.student_name===name&&isSubmitted(x)&&hasArea(db.exams.find(e=>e.id===x.exam_id))).sort((a,b)=>String(b.submitted_at||'').localeCompare(String(a.submitted_at||'')))[0];
+  const r=db.examResponses.filter(x=>x.student_name===name&&isSubmitted(x)&&(e=>hasArea(e)&&!isHw(e))(db.exams.find(e=>e.id===x.exam_id))).sort((a,b)=>String(b.submitted_at||'').localeCompare(String(a.submitted_at||'')))[0];
   if(!r)return '';const ex=db.exams.find(e=>e.id===r.exam_id);const h=areaHTML(areaItems(ex,r),AREA_C_APP);if(!h)return '';
   return `<div class="card"><div class="row-between"><strong>틀린 영역</strong><span style="font-size:12px;color:var(--text2)">${esc(ex.bundle||ex.name)}</span></div><div style="margin-top:6px">${h}</div></div>`;
 }
@@ -3881,7 +4065,7 @@ function renderReportCardHTML(d){
   if(!d.student)return '<div class="empty-hint">학생 정보를 찾을 수 없습니다.</div>';
   const examRowsHtml=d.examRows.length?d.examRows.map(r=>{
     const ex=db.exams.find(x=>x.id===r.exam_id);
-    return `<tr><td>${esc(ex?(ex.bundle||ex.name):'(삭제된 시험)')}</td><td>${r.correct_count}/${r.total_q}</td><td>${ex&&descPending(ex,r)?`객관식 ${r.points_earned}/${examObjTotal(ex)}점 <span class="pill amber">주관식 채점 대기</span>`:ex&&ex.bundle?bundleScoreText(ex,r):r.score+'%'}</td></tr>`;
+    return `<tr><td>${esc(ex?(ex.bundle||ex.name):'(삭제된 시험)')}</td><td>${r.correct_count}/${r.total_q}</td><td>${ex&&descPending(ex,r)?`객관식 ${r.points_earned}/${examObjTotal(ex)}점 <span class="pill amber">주관식 채점 대기</span>`:ex&&(isHw(ex)||ex.bundle)?examScoreText(ex,r):r.score+'%'}</td></tr>`;
   }).join(''):'<tr><td colspan="3" style="color:var(--text2)">응시한 시험이 없습니다</td></tr>';
   return `
     <div class="card"><strong>${esc(d.student.name)}</strong> <span style="color:var(--text2)">(${esc(d.student.id)}) · ${esc(studentTag(d.student))}</span></div>
@@ -4007,12 +4191,12 @@ function rpTestTop(u,weeks){
   const C=RP,TF=RP.TF,w=weeks[weeks.length-1];
   const sch=n=>(db.users.find(x=>x.role==='student'&&x.name===n)||{}).school;
   const subs=db.examResponses.filter(r=>r.student_name===u.name&&isSubmitted(r)).map(r=>({r,ex:db.exams.find(x=>x.id===r.exam_id)}))
-    .filter(x=>x.ex&&x.ex.bundle&&partStat(x.ex,x.r,'공통').n).sort((a,b)=>String(a.r.submitted_at||'').localeCompare(String(b.r.submitted_at||'')));
+    .filter(x=>x.ex&&x.ex.bundle&&!isHw(x.ex)&&partStat(x.ex,x.r,'공통').n).sort((a,b)=>String(a.r.submitted_at||'').localeCompare(String(b.r.submitted_at||'')));
   const cur=subs.filter(x=>inRange(x.r.submitted_at,w.from,w.to)).pop();
   const box=(sub,inner)=>`<div style="background:#f3f6fd;border:2px solid ${C.blue};border-radius:12px;padding:10px 12px 12px;margin-bottom:12px"><div data-kwn style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:8px"><div style="font-family:${TF};font-weight:700;font-size:16px;color:${C.blue}">이번 주 복습테스트</div><div style="font-size:12px;color:${C.sub}">${sub}</div></div>${inner}</div>`;
   if(!cur){
     // 같은 학교 학생이 그 주에 복습테스트를 봤는데 이 학생만 없으면 '응시 없음', 그 주에 테스트가 없었으면 칸을 안 보여요
-    const held=db.examResponses.some(r=>isSubmitted(r)&&inRange(r.submitted_at,w.from,w.to)&&sch(r.student_name)===u.school&&((db.exams.find(x=>x.id===r.exam_id)||{}).bundle));
+    const held=db.examResponses.some(r=>isSubmitted(r)&&inRange(r.submitted_at,w.from,w.to)&&sch(r.student_name)===u.school&&(e=>e.bundle&&!isHw(e))(db.exams.find(x=>x.id===r.exam_id)||{}));
     if(!held)return '';
     const abs=db.attendance.some(a=>a.student_id===u.id&&a.date>=w.from&&a.date<=w.to&&a.status==='absent');
     return box(`${rpMD(w.ws)}~${rpMD(w.we)}`,`<div style="background:#fff;border:1px dashed ${C.line};border-radius:10px;padding:14px;text-align:center"><div style="font-family:${TF};font-weight:700;font-size:24px;color:#4b5563">이번 주 응시 없음</div><div style="font-size:12px;color:${C.sub}">${abs?'결석으로 이번 주 복습테스트를 보지 않았습니다.':'이번 주 복습테스트 응시 기록이 없습니다.'}</div></div>`);
@@ -4035,7 +4219,7 @@ function rpTestTop(u,weeks){
 // 학부모 성적표 아래: 기간 안에 제출한 시험(영역 표시 있는 것)마다 틀린 영역
 function rpAreaHTML(u,start,end){
   const C={red:RP.red,sub:RP.sub,green:RP.green,ind:'#c87400'};
-  const list=db.examResponses.filter(r=>r.student_name===u.name&&isSubmitted(r)&&inRange(r.submitted_at,start,end)).map(r=>({r,ex:db.exams.find(x=>x.id===r.exam_id)})).filter(x=>hasArea(x.ex))
+  const list=db.examResponses.filter(r=>r.student_name===u.name&&isSubmitted(r)&&inRange(r.submitted_at,start,end)).map(r=>({r,ex:db.exams.find(x=>x.id===r.exam_id)})).filter(x=>hasArea(x.ex)&&!isHw(x.ex))
     .sort((a,b)=>String(a.r.submitted_at||'').localeCompare(String(b.r.submitted_at||'')));
   const blocks=list.map(({r,ex})=>{const h=areaHTML(areaItems(ex,r),C,{small:true});return h?`<div style="margin-top:8px"><div class="pb" data-kwn style="font-family:${RP.TF};font-weight:700;font-size:13px">${esc(ex.bundle||ex.name)}</div>${h}</div>`:'';}).join('');
   return blocks?`<div style="margin-top:14px;border-top:2px solid ${RP.blue};padding-top:8px"><div class="pb" data-kwn style="font-family:${RP.TF};font-weight:700;font-size:15px">틀린 영역 <span style="font-family:${RP.BF};font-weight:400;font-size:12px;color:${RP.sub}">작품(문법 단원) › 영역 › 세부 영역 · 번호는 학생 시험지 번호</span></div>${blocks}</div>`:'';
@@ -4070,8 +4254,9 @@ function parentReportHTML(sid,note,start,end,personal){
       :`${oldMiss.map(rpMK).join(', ')} 결석한 수업의 보강 영상을 아직 수강하지 않았습니다. 내신 대비 수업이니 반드시 영상을 수강한 뒤 숙제를 진행하도록 지도 부탁드립니다.`);
   }
   const certAll=certSortItems(db.certItems.filter(i=>certForSchool(i,u.school)&&i.due_date&&i.due_date>=start&&i.due_date<=end));
-  const miss=certAll.filter(i=>!certSubOf(i.id,sid)).map(i=>i.title);
-  if(miss.length)L.push(`아직 제출하지 않은 숙제가 있습니다(${miss.join(', ')}). 늦더라도 어플에서 영상으로 꼭 제출해야 합니다. 내신 기간인 만큼 숙제를 잘 챙길 수 있도록 함께 살펴봐 주세요.`);
+  const missI=certAll.filter(i=>!certSubOf(i.id,sid)),miss=missI.map(i=>i.title);
+  const missHow=missI.every(i=>i.exam_bundle)?'어플에 답을 입력해':missI.some(i=>i.exam_bundle)?'어플에서':'어플에서 영상으로'; // 답 입력 과제(쏠T 11-29)는 영상이 아니에요
+  if(miss.length)L.push(`아직 제출하지 않은 숙제가 있습니다(${miss.join(', ')}). 늦더라도 ${missHow} 꼭 제출해야 합니다. 내신 기간인 만큼 숙제를 잘 챙길 수 있도록 함께 살펴봐 주세요.`);
   // 빨간 '꼭 확인해 주세요' 상자는 쏠T 11-11 결정으로 성적표에서 뺌 (미제출·미시청은 칸 배지로 보여요)
   const alert=L.length?`<div class="pb" style="border:2px solid ${C.red};background:#fff5f4;border-radius:10px;padding:10px 16px;margin-bottom:10px"><div style="font-family:${TF};font-weight:700;font-size:15px;color:${C.red}">꼭 확인해 주세요</div>${L.map(x=>`<div style="font-size:13px;line-height:1.6;color:${C.red};margin-top:3px">• ${esc(x)}</div>`).join('')}</div>`:'';
   // 개별 안내: 쏠T가 적은 것 + 결석 보강 안내(저절로). 해당 없으면 상자 없음
@@ -4108,11 +4293,21 @@ function parentReportHTML(sid,note,start,end,personal){
     const cs=certSortItems(db.certItems.filter(i=>certForSchool(i,u.school)&&i.due_date&&i.due_date>=w.ws&&i.due_date<=w.we));
     // 늦게 제출: 학생 앱과 같은 기준(certLate, 마감일 다음 날 0시 10분 넘음) · 제출일을 함께 (쏠T 11-11)
     const I=cs.length?cs.map(i=>{const s=certSubOf(i.id,sid);const lt=s&&certLate(i,s);
+      if(i.exam_bundle){const ex=certHwExam(i,sid),r=certHwResp(ex,sid),n=ex?(ex.questions||[]).length:0;
+        const b=s?bd(`맞힌 수 ${s.hw.r.correct_count}/${s.hw.r.total_q||n}`,'b')+(lt?bd('늦게 제출','a'):''):bd('미제출','r');
+        return item(b,sm(`${esc(i.title)} · ${rpMD(i.due_date)} 마감${s&&s.submitted_at?` · 제출일 ${rpMD(ymd(new Date(s.submitted_at)))}`:r&&ex?` · 입력 ${hwFilled(ex,r.answers)}/${n}`:''}`));}
       const b=!s?bd('미제출','r'):(s.status==='approved'?bd('통과','g'):s.status==='rejected'?bd('미통과','r'):bd('확인 중','b'))+(lt?bd('늦게 제출','a'):'');
       // 미통과 사유(쏠T 11-25): 앱에 적은 사유가 있으면 그 글, 없으면 '오답 분석 미흡' (지금은 사유 칸이 없어 늘 기본 문구)
       const why=s&&s.status==='rejected'?sm(`사유: ${esc(String(s.reject_reason||'').trim()||'오답 분석 미흡')}`,C.red):'';
-      return item(b,why+sm(`${esc(i.title)} · ${rpMD(i.due_date)} 마감${s&&s.submitted_at?` · 제출일 ${rpMD(ymd(new Date(s.submitted_at)))}`:''}`));}).join(''):item(bd('마감 과제 없음','n'));
-    const T=d.exams.length?d.exams.map(({r,ex})=>{
+      return item(b,why+sm(`${esc(i.title)} · ${rpMD(i.due_date)} 마감${s&&s.submitted_at?` · 제출일 ${rpMD(ymd(new Date(s.submitted_at)))}`:''}`));}).join(''):'';
+    // 숙제형 시험(쏠T 11-28): 마감일이 이 주에 있으면 이 줄에 '맞힌 수 / 전체'로 (복습테스트 칸·시험 칸에서는 빼요)
+    const H=db.exams.filter(ex=>isHw(ex)&&!certHwItem(ex)&&ex.assignee_id===sid&&hwDue(ex)&&hwDue(ex).due_date>=w.ws&&hwDue(ex).due_date<=w.we).map(ex=>{
+      const r=db.examResponses.find(x=>x.exam_id===ex.id&&x.student_name===u.name),sub=r&&isSubmitted(r),n=(ex.questions||[]).length;
+      const b=sub?bd(`맞힌 수 ${r.correct_count}/${r.total_q||n}`,'b')+(hwLate(ex,r)?bd('늦게 제출','a'):''):bd('미제출','r');
+      return item(b,sm(`${esc(hwName(ex))} · ${rpMD(hwDue(ex).due_date)} 마감${sub&&r.submitted_at?` · 제출일 ${rpMD(ymd(new Date(r.submitted_at)))}`:r?` · 입력 ${hwFilled(ex,r.answers)}/${n}`:''}`));}).join('');
+    const I2=(I+H)||item(bd('마감 과제 없음','n'));
+    const dx=d.exams.filter(x=>!isHw(x.ex));
+    const T=dx.length?dx.map(({r,ex})=>{
       if(ex&&ex.bundle){
         // 학생마다 시험지가 달라요: 이번 주 공통 부분 점수·학교 평균·최다 오답 + 지난주 오답 다시 풀기는 따로
         const c=partStat(ex,r,'공통'),i=partStat(ex,r,'개별'),st=rpBundleStat(ex.bundle,u.school);
@@ -4140,7 +4335,7 @@ function parentReportHTML(sid,note,start,end,personal){
       const line=(v,need)=>{const p=getPct(sid,v.id);return sm(`${esc(v.title)} ${p>=HOME_VIDEO_DONE?`<span style="color:${C.green}">✔</span>`:p>0?p+'%':need?`<b style="color:${C.red}">안 봄</b>`:'안 봄'}`);};
       L=item(badges,(req.length?sm('결석한 수업 영상은 꼭 시청해야 합니다','#9aa1b0'):'')+req.map(v=>line(v,true)).join('')+opt.map(v=>line(v,false)).join(''));
     }else L=item(bd('강의 영상 없음','n'));
-    return{A,V,I,T,L,nL:lv.length};
+    return{A,V,I:I2,T,L,nL:lv.length};
   };
   const cc=weeks.map(cells);
   const th=`padding:8px 10px;font-family:${TF};font-weight:700;font-size:14px;text-align:left;border-bottom:2px solid ${C.blue}`;
@@ -4293,6 +4488,7 @@ function renderCertMy(){
   list.sort((a,b)=>(order[a.state]-order[b.state])||(a.item.due_date||'9999').localeCompare(b.item.due_date||'9999'));
   el.innerHTML=list.map(({item,sub,state})=>{
     const w=db.certWeeks.find(x=>x.id===item.week_id);
+    if(item.exam_bundle)return certHwCardHtml(item,sub,state,w);
     const canSubmit=state==='open'||state==='missing'||state==='rejected';
     const btnTxt=state==='rejected'?'재제출':item.type==='photo'?'제출':'완료 체크';
     const form=!canSubmit?(state==='pending'?`<div style="margin-top:8px"><button class="btn sm" onclick="cancelCertSub('${esc(item.id)}')">제출 취소하고 다시 내기</button><div style="font-size:11px;color:var(--text3);margin-top:2px">잘못 냈으면 쏠T가 확인하기 전까지 직접 취소할 수 있어요.</div></div>`:''):item.type==='photo'
@@ -4309,6 +4505,26 @@ function renderCertMy(){
         ${certPill(state)}
       </div>${note}${form}</div>`;
   }).join('');
+}
+// 답 입력 숙제 카드: 누르면 '시험' 탭의 300칸 입력 화면으로 가요
+function certHwCardHtml(item,sub,state,w){
+  const ex=certHwExam(item,session.id),r=ex&&myResp(ex),n=ex?(ex.questions||[]).length:0,id=esc(item.id);
+  const body=!ex?'<div style="font-size:12px;color:var(--text3);margin-top:8px">답 입력 칸을 준비하고 있어요. 조금 뒤에 다시 열어 주세요.</div>'
+    :`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px"><button class="btn blue sm" onclick="openCertHw('${id}')">${sub?'결과 보기':r?'이어서 입력하기':'답 입력하기'}</button>
+      <span style="font-size:12px;color:var(--text2)">${sub?`맞힌 수 <b style="color:var(--text)">${r.correct_count}/${r.total_q||n}</b>`:`총 ${n}문항${r?` · 입력 ${hwFilled(ex,r.answers)}/${n}`:''}`}</span></div>
+      ${sub?'':'<div style="font-size:11px;color:var(--text3);margin-top:4px">종이 문제집을 풀고 앱에는 답 번호만 넣어요. 입력하는 대로 저장돼요. 다 넣고 제출하면 이 과제가 저절로 완료돼요(사진·영상은 안 내요).</div>'}`;
+  const note=state==='missing'?'<div style="font-size:12px;color:var(--red);margin-top:6px">마감이 지났어요. 지금 내도 \'늦게 제출\'로 표시돼요.</div>':'';
+  return `<div class="card">
+    <div class="row-between" style="gap:8px;align-items:flex-start">
+      <div><strong>${esc(item.title)}</strong> <span class="pill blue">답 입력</span>
+        <div style="font-size:12px;color:var(--text2);margin-top:2px">${esc(w?w.name:'')} · <span style="color:${state==='missing'?'var(--red)':'var(--text2)'}">${certDueText(item)}</span>${certLate(item,sub)?' · 늦게 제출':''}</div></div>
+      ${sub?'<span class="pill green">완료</span>':certPill(state)}
+    </div>${note}${body}</div>`;
+}
+async function openCertHw(itemId){
+  const item=db.certItems.find(x=>x.id===itemId);const ex=certHwExam(item,session.id);
+  if(!ex){notify('답 입력 칸을 준비하고 있어요. 조금 뒤에 다시 열어 주세요.','info');return;}
+  goTab('s-exams');await openAssignedExam(ex.id);
 }
 // 학생이 잘못 낸 제출을 쏠T 확인 전에 직접 취소해요. 서버가 "확인 대기"인 것만 지워 줘요
 async function cancelCertSub(itemId){

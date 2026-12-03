@@ -273,6 +273,8 @@ mark{background:rgba(245,158,11,.28);color:var(--text);border-radius:3px;padding
 .hw-cell{display:flex;align-items:center;gap:4px;border:1px solid var(--border);border-radius:8px;padding:4px 5px;background:var(--bg2);min-width:0}
 .hw-cell.hw-wide{grid-column:1/-1;flex-wrap:wrap}
 .hw-cell.bad{border-color:var(--red);background:var(--red-bg)}
+.hw-cell.ok{border-color:var(--green);background:var(--green-bg)}
+.hw-mk{font-weight:800;font-size:13px;line-height:1}.hw-mk.o{color:var(--green)}.hw-mk.x{color:var(--red)}
 .hw-cell.miss{border-color:var(--amber);background:var(--amber-bg)}
 .hw-n{font-weight:700;font-size:12px;color:var(--text2);min-width:24px;text-align:right;font-variant-numeric:tabular-nums}
 .hw-in{width:100%;min-width:0;font-size:18px;font-weight:700;text-align:center;padding:5px 0;border:1px solid var(--border2);border-radius:6px;background:var(--bg);color:var(--text)}
@@ -3240,11 +3242,13 @@ function renderHwTake(ex,readOnly){
   const cells=qs.map((q,i)=>{
     const prev=ans[q.num]||'';
     const sec=i%50===0?`<div class="hw-sec">${q.num}~${(qs[Math.min(i+49,qs.length-1)]||q).num}번</div>`:'';
-    const wrong=showKey&&!qRight(q,ans);
+    // 정답 공개 뒤(제출한 숙제): 맞은 칸 초록 O, 틀린 칸 빨간 X + 정답 (쏠T 12-04)
+    const wrong=showKey&&!qRight(q,ans),right=showKey&&!wrong;
     const key=wrong?`<span class="hw-ans">정답 ${esc(fmtAns(q.answer))}</span>`:'';
-    if(q.type==='obj'&&qMulti(q))return `${sec}<div class="hw-cell hw-wide${wrong?' bad':''}" id="hwc-${q.num}"><span class="hw-n">${q.num}</span><span style="font-size:12px;font-weight:700">모두 고르시오</span>${key}<div style="flex-basis:100%">${multiPickHtml(q,prev,dis)}</div></div>`;
+    const cls=wrong?' bad':right?' ok':'',mk=showKey?`<span class="hw-mk ${wrong?'x':'o'}" aria-label="${wrong?'틀림':'맞음'}">${wrong?'X':'O'}</span>`:'';
+    if(q.type==='obj'&&qMulti(q))return `${sec}<div class="hw-cell hw-wide${cls}" id="hwc-${q.num}"><span class="hw-n">${q.num}</span>${mk}<span style="font-size:12px;font-weight:700">모두 고르시오</span>${key}<div style="flex-basis:100%">${multiPickHtml(q,prev,dis)}</div></div>`;
     const max=qChoices(q);
-    return `${sec}<label class="hw-cell${wrong?' bad':''}" id="hwc-${q.num}"><span class="hw-n">${q.num}</span><input class="hw-in" id="eqa-${q.num}" type="text" inputmode="numeric" autocomplete="off" maxlength="${max>9?2:1}" data-max="${max}" value="${esc(prev)}" onfocus="this.select()" oninput="onHwInput(this)" aria-label="${q.num}번 답" ${dis}>${key}</label>`;
+    return `${sec}<label class="hw-cell${cls}" id="hwc-${q.num}"><span class="hw-n">${q.num}</span>${mk}<input class="hw-in" id="eqa-${q.num}" type="text" inputmode="numeric" autocomplete="off" maxlength="${max>9?2:1}" data-max="${max}" value="${esc(prev)}" onfocus="this.select()" oninput="onHwInput(this)" aria-label="${q.num}번 답" ${dis}>${key}</label>`;
   }).join('');
   const r=mine;const late=r&&isSubmitted(r)&&hwLate(ex,r);
   el.innerHTML=`${readOnly?'':`<div class="hw-bar"><span id="hw-prog"></span><span class="hw-save" id="hw-save">입력하는 대로 저장돼요</span></div>`}

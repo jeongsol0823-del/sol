@@ -786,6 +786,7 @@ mark{background:rgba(245,158,11,.28);color:var(--text);border-radius:3px;padding
           <button class="btn blue sm" onclick="loadExamByCode()">불러오기</button>
         </div>
       </div>
+      <div id="exam-take-home" hidden></div>
       <div id="exam-take-area"></div>
       <div class="section-head" style="margin-top:24px"><h2>내 응시 기록</h2></div>
       <div id="my-exam-results"></div>
@@ -803,6 +804,7 @@ mark{background:rgba(245,158,11,.28);color:var(--text);border-radius:3px;padding
 
     <div class="section" id="s-cert">
       <div class="section-head"><h2>내 인증 과제</h2><div id="cert-my-summary" style="font-size:13px;color:var(--text2)"></div></div>
+      <div id="cert-hw-slot"><div id="cert-hw-bar" style="display:none;justify-content:flex-end;margin-bottom:6px"><button class="btn sm" onclick="closeCertHw()">닫고 과제 목록 보기</button></div></div>
       <div id="cert-my-items"></div>
     </div>
 
@@ -3134,7 +3136,7 @@ async function openAssignedExam(id){
   document.getElementById('exam-take-area').scrollIntoView({behavior:'smooth',block:'start'});
 }
 async function openExam(ex){
-  stopExamTimers();
+  stopExamTimers();placeTakeArea(!!certHwItem(ex));
   // 다른 기기에서 이미 제출했는지 서버에서 다시 확인
   const{data:fresh}=await sb.from('exam_responses').select('*').eq('exam_id',ex.id).eq('student_name',session.name);
   if(fresh&&fresh[0]){const old=myResp(ex);if(old)Object.assign(old,fresh[0]);else db.examResponses.push(fresh[0]);}
@@ -3342,7 +3344,7 @@ function renderExamResultBox(ex,resp){
 }
 function viewMyExam(examId){
   const ex=db.exams.find(x=>x.id===examId);if(!ex)return;
-  stopExamTimers();currentExamTaking=ex;renderExamTake(ex,true);
+  stopExamTimers();placeTakeArea(!!certHwItem(ex));currentExamTaking=ex;renderExamTake(ex,true);
   document.getElementById('exam-take-area').scrollIntoView({behavior:'smooth',block:'start'});
 }
 async function toggleRevealAnswers(id){
@@ -3375,7 +3377,8 @@ async function refreshMyAssignedExams(){
 }
 function renderMyExamResults(){
   const el=document.getElementById('my-exam-results');
-  const list=db.examResponses.filter(r=>r.student_name===session.name&&isSubmitted(r));
+  // 인증 과제와 이어진 숙제는 '인증' 탭 카드의 '결과 보기'로만 봐요 (쏠T 12-05: 시험 탭에 숙제가 보이지 않게)
+  const list=db.examResponses.filter(r=>r.student_name===session.name&&isSubmitted(r)&&!certHwItem(db.exams.find(x=>x.id===r.exam_id)));
   if(!list.length){el.innerHTML='<div class="empty-hint">아직 응시한 시험이 없습니다.</div>';return;}
   el.innerHTML=list.map(r=>{
     const ex=db.exams.find(x=>x.id===r.exam_id);
@@ -4528,7 +4531,20 @@ function certHwCardHtml(item,sub,state,w){
 async function openCertHw(itemId){
   const item=db.certItems.find(x=>x.id===itemId);const ex=certHwExam(item,session.id);
   if(!ex){notify('답 입력 칸을 준비하고 있어요. 조금 뒤에 다시 열어 주세요.','info');return;}
-  goTab('s-exams');await openAssignedExam(ex.id);
+  goTab('s-cert');await openAssignedExam(ex.id); // 입력·결과 화면은 '인증' 탭 안에서 열려요 (쏠T 12-05)
+}
+// 인증 과제와 이어진 숙제는 입력·결과 화면(exam-take-area)을 '인증' 탭 위쪽으로 옮겨 보여 주고, 다른 시험은 '시험' 탭 제자리로 (쏠T 12-05)
+function placeTakeArea(inCert){
+  const a=document.getElementById('exam-take-area'),slot=document.getElementById('cert-hw-slot'),home=document.getElementById('exam-take-home');
+  if(!a||!slot||!home)return;
+  if(inCert){if(a.parentNode!==slot)slot.appendChild(a);}
+  else if(a.previousElementSibling!==home)home.after(a);
+  const bar=document.getElementById('cert-hw-bar');if(bar)bar.style.display=inCert?'flex':'none';
+}
+function closeCertHw(){
+  stopExamTimers();currentExamTaking=null;
+  const a=document.getElementById('exam-take-area');if(a)a.innerHTML='';
+  placeTakeArea(false);renderCertMy();window.scrollTo(0,0);
 }
 // 학생이 잘못 낸 제출을 쏠T 확인 전에 직접 취소해요. 서버가 "확인 대기"인 것만 지워 줘요
 async function cancelCertSub(itemId){
